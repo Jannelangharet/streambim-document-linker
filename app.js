@@ -1,5 +1,5 @@
-import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.1';
-import {demoHost} from './demo.js?v=0.1.1';
+import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.2';
+import {demoHost} from './demo.js?v=0.1.2';
 const $=id=>document.getElementById(id);
 let api,plan,approved,report,busy=false,stop=false,isDemo=false,consumed=false;
 const selected=new Set();
