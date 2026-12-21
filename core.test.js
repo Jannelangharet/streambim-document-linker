@@ -19,6 +19,8 @@ test('scan is read-only except ephemeral search and classifies all review states
   assert.deepEqual(plan.rows.map(r=>r.status),['ready','exists','ready','ambiguous','removed','missing']);
   assert.equal(plan.rows.length,6);
   assert.ok(calls.filter(c=>c.method==='POST').every(c=>c.url.endsWith('/ifc-searches')));
+  assert.equal(calls.find(c=>c.method==='POST').body.rules[0][0].operator,'hasValue');
+  assert.ok(calls.filter(c=>c.url.includes('/export/json')).every(c=>new URL(c.url,'https://test.invalid').searchParams.get('queue')==='searchResultTableView'));
   assert.equal(calls.filter(c=>c.url.includes('/v2/attachments')).length,6);
 });
 test('approval cannot include existing or unknown rows and is independent of later UI mutations',async()=>{
