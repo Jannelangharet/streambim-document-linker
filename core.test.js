@@ -66,3 +66,7 @@ test('pagination repetition is detected and CSV escapes spreadsheet formulas',as
   await assert.rejects(api.pages('/v2/documents'),/upprepade/);
   assert.ok(csv([{value:'=1+1',status:'missing'}]).includes('"\'=1+1"'));
 });
+test('host clone failures identify the failed operation without leaking response data',async()=>{
+  const api=new ProjectApi({getProjectId:async()=> '1',makeApiRequest:async()=>{throw Error("Failed to execute 'postMessage' on 'MessagePort': XMLHttpRequest object could not be cloned.");}},'1');
+  await assert.rejects(api.request('/v2/buildings'),error=>error.message.includes('GET /v2/buildings')&&error.message.includes('HTTP-status saknas'));
+});
