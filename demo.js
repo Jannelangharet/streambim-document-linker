@@ -4,7 +4,7 @@ export function demoHost(){
   const docs=[['1','VÄGG-101.pdf'],['2','VÄGG-102.pdf'],['3','VÄGG-103.pdf'],['4','VÄGG-104.pdf'],['5','vägg-104.PDF'],['6','VÄGG-105.pdf']].map(([id,filename])=>({id,attributes:{filename,path:'Exempel/Ritningar',revision:'A'}}));
   const links=[['102','2',false],['105','6',true]].map(([n,id,removed])=>({id:'demo-'+n,...linkBody(propertyId('BIP','Element_mark','VÄGG-'+n),id).data,attributes:{'is-deleted':removed}}));
   let next=100;
-  return {getProjectId:async()=> '1',getLayers:async()=>({'EXEMPEL_VÄGG':true}),makeApiRequest:async({url,method,body})=>{
+  return {getProjectId:async()=> '1',getBuildingId:async()=> '100',getLayers:async()=>({'EXEMPEL_VÄGG':true}),makeApiRequest:async({url,method,body})=>{
     const u=new URL(url,'https://demo.invalid'),p=u.pathname;
     if(p.endsWith('/v2/buildings')) return {data:[{id:'100'}]};
     if(p.endsWith('/ifc-searches')) return {searchId:'synthetic'};
