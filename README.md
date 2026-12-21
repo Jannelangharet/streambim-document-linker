@@ -10,7 +10,7 @@ Lägg till widgetadressen som en projektwidget enligt er StreamBIM-konfiguration
 
 Widgeten använder officiella [StreamBIM Widget API](https://github.com/streambim/streambim-widget-api) 3.0.0, `connectToParent(window.parent)` och `API.makeApiRequest`. Den använder den inloggade användarens behörigheter utan egna lösenord, API-nycklar eller kopierade token. Om anslutningen inte fungerar visas ett anslutningsfel. Exempeldata startas endast uttryckligen via demoknappen.
 
-1. Öppna rätt projekt i StreamBIM och öppna widgeten.
+1. Öppna rätt projekt och byggnad i StreamBIM och öppna widgeten.
 2. Välj exakt lager, parametergrupp och parameter. En exakt dokumentsökväg kan avgränsa dokumenturvalet; underkataloger ingår.
 3. Testkör. Ett exakt PDF-filnamn utan filändelse matchas mot parametervärdet; skiftläge och yttre blanksteg ignoreras. Inre blanksteg och inledande nollor behålls. Stödet för skiftläge använder JavaScripts svenska gemenkonvertering, inte full Unicode casefold.
 4. Granska och välj rader. Bara entydiga, ännu inte kopplade PDF:er kan väljas. Borttagna kopplingar återskapas inte automatiskt.
@@ -24,7 +24,7 @@ Widgeten använder officiella [StreamBIM Widget API](https://github.com/streambi
 - Vid godkännande kontrolleras dokument-ID, namn, sökväg, revision och entydighet igen. Befintliga och borttagna kopplingar kontrolleras inför varje skrivning.
 - Skrivningar sker sekventiellt utan automatisk omkörning. Vid förlorat svar läses bilagorna tillbaka. Okänt resultat stoppar resterande skrivningar.
 - Efteråt kontrolleras varje skapad bilagas dokument-ID och parametervärdets ID igen. Samtidiga körningar av flera användare kan ändå skapa en kapplöpning om servern inte har unikhetskontroll; kör en användare åt gången.
-- Endast objekt som returneras av parametersökningen räknas. Objekt utan parametern inventeras inte. Första versionen stöder textparametrar.
+- Sökningen avgränsas till exakt lager i den byggnad som är öppen i StreamBIM. Objekt utan parametern räknas som tomma värden. Första versionen stöder textparametrar.
 - Inga projektuppgifter sparas i webbläsarlagring, skickas till GitHub eller någon egen server. Exporter lagras endast när användaren hämtar dem. Statisk hosting ser vanliga sidförfrågningar, inte StreamBIM API-svaren.
 - Planen finns i minnet och försvinner vid omladdning. Lämna inte widgeten under en skrivkörning: redan skickade anrop kan slutföras och kräver en ny testkörning för status.
 - En ny testkörning krävs efter varje genomförande eller ändrade inställningar.
