@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {propertyId,documentIndex,classify,ProjectApi,scan,approve,applyPlan,linkBody,csv} from './core.js';
+import {demoHost} from './demo.js';
+const config={layer:'EXEMPEL_VÄGG',pset:'BIP',property:'Element_mark',folder:''};
+async function fixture(){const host=demoHost(),calls=[],original=host.makeApiRequest;host.makeApiRequest=async options=>{calls.push(options);return original(options);};const api=new ProjectApi(host,'1');const plan=await scan(api,config);return {host,calls,api,plan};}
+test('virtual target preserves original UTF-8 property value, including zeros and spaces',()=>{
+  const id=propertyId('BIP','Element_mark',' VV001 Å ');
+  assert.equal(Buffer.from(id,'base64url').toString('utf8'),'ifcelement~BIP~Element_mark~str~ VV001 Å ');
+  assert.ok(!/[+/=]/.test(id));
+});
+test('PDF matching preserves leading zeros; collisions are ambiguous and folder scope is exact',()=>{
+  const docs=[['1',' VV001.PDF','A'],['2','vv001.pdf','A/Sub'],['3','VV1.pdf','AB'],['4','VV001.dwg','A']].map(([id,filename,path])=>({id,attributes:{filename,path}}));
+  const index=documentIndex(docs,'A');assert.equal(index.get('vv001').length,2);assert.equal(index.has('vv1'),false);
+  assert.equal(classify('VV001',index.get('vv001'),[],config).status,'ambiguous');
+});
+test('scan is read-only except ephemeral search and classifies all review states',async()=>{
+  const {plan,calls}=await fixture();
+  assert.deepEqual(plan.rows.map(r=>r.status),['ready','exists','ready','ambiguous','removed','missing']);
+  assert.equal(plan.rows.length,6);
+  assert.ok(calls.filter(c=>c.method==='POST').every(c=>c.url.endsWith('/ifc-searches')));
+  assert.equal(calls.filter(c=>c.url.includes('/v2/attachments')).length,6);
+});
+test('approval cannot include existing or unknown rows and is independent of later UI mutations',async()=>{
+  const {plan}=await fixture();
+  assert.throws(()=>approve(plan,[plan.rows[1].objectId]));assert.throws(()=>approve(plan,['unknown']));
+  const approved=approve(plan,[plan.rows[0].objectId]);plan.rows[0].value='changed';assert.equal(approved.rows[0].value,'VÄGG-101');
+});
+test('apply creates only approved mappings on property values and verifies without duplicate re-creation',async()=>{
+  const {api,plan,calls}=await fixture(),approved=approve(plan,plan.rows.filter(r=>r.status==='ready').map(r=>r.objectId));
+  const result=await applyPlan(api,approved);
+  assert.equal(result.results.length,2);assert.ok(result.results.every(r=>r.status==='created'));
+  const writes=calls.filter(c=>c.url.endsWith('/v2/attachments')&&c.method==='POST');assert.equal(writes.length,2);
+  for(const w of writes){assert.equal(w.body.data.attributes.category,'document');assert.ok(approved.rows.some(r=>r.objectId===w.body.data.relationships['parent-ifc-object'].data.id));}
+  const again=await scan(api,config);assert.equal(again.rows.filter(r=>r.status==='ready').length,0);
+  const repeated=await applyPlan(api,approved);assert.ok(repeated.results.every(r=>r.status==='exists'));assert.equal(calls.filter(c=>c.url.endsWith('/v2/attachments')&&c.method==='POST').length,2);
+});
+test('project switch blocks writes and document changes fail preflight for entire batch',async()=>{
+  const {host,api,plan,calls}=await fixture(),approved=approve(plan,[plan.rows[0].objectId]);
+  host.getProjectId=async()=> '2';await assert.rejects(applyPlan(api,approved),/Projektet har bytts/);
+  host.getProjectId=async()=> '1';const orig=api.documents.bind(api);api.documents=async()=>{const docs=await orig();docs[0].attributes.revision='B';return docs;};
+  await assert.rejects(applyPlan(api,approved),/har ändrats/);assert.equal(calls.filter(c=>c.write||c.url.endsWith('/v2/attachments')&&c.method==='POST').length,0);
+});
+test('lost write response is resolved by readback, never retried',async()=>{
+  const {api,plan,host,calls}=await fixture(),orig=host.makeApiRequest;
+  host.makeApiRequest=async options=>{const result=await orig(options);if(options.method==='POST'&&options.url.endsWith('/v2/attachments'))throw Error('lost response');return result;};
+  const result=await applyPlan(api,approve(plan,[plan.rows[0].objectId]));
+  assert.equal(result.results[0].status,'created');assert.equal(result.results[0].recoveredResponse,true);assert.equal(calls.filter(c=>c.method==='POST'&&c.url.endsWith('/v2/attachments')).length,1);
+});
+test('unverified write stops remaining rows and is reported as uncertain',async()=>{
+  const {api,plan,host,calls}=await fixture(),orig=host.makeApiRequest;
+  host.makeApiRequest=async o=>{if(o.method==='POST'&&o.url.endsWith('/v2/attachments')){calls.push(o);throw Error('offline');}return orig(o);};
+  const approved=approve(plan,plan.rows.filter(r=>r.status==='ready').map(r=>r.objectId)),result=await applyPlan(api,approved);
+  assert.equal(result.results.length,1);assert.equal(result.results[0].status,'uncertain');assert.equal(result.approvedCount,2);
+  assert.equal(calls.filter(c=>c.method==='POST'&&c.url.endsWith('/v2/attachments')).length,1);
+});
+test('wrong parent attachments fail closed, and removed links are never restored',async()=>{
+  const {api,plan,host,calls}=await fixture(),approved=approve(plan,[plan.rows[0].objectId]),orig=host.makeApiRequest;
+  host.makeApiRequest=async o=>o.url.includes('/v2/attachments')?{data:[{id:'bad',...linkBody('wrong-parent','1').data}]}:orig(o);
+  await assert.rejects(api.attachments(plan.rows[0]),/parametervärde/);
+  assert.equal((await applyPlan(api,approved)).results[0].status,'uncertain');
+  assert.equal(calls.filter(c=>c.method==='POST'&&c.url.endsWith('/v2/attachments')).length,0);
+});
+test('pagination repetition is detected and CSV escapes spreadsheet formulas',async()=>{
+  const api=new ProjectApi({getProjectId:async()=> '1',makeApiRequest:async()=>({data:[{id:'1'}]})},'1');
+  await assert.rejects(api.pages('/v2/documents'),/upprepade/);
+  assert.ok(csv([{value:'=1+1',status:'missing'}]).includes('"\'=1+1"'));
+});
