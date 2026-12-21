@@ -1,5 +1,5 @@
-import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.2';
-import {demoHost} from './demo.js?v=0.1.2';
+import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.3';
+import {demoHost} from './demo.js?v=0.1.3';
 const $=id=>document.getElementById(id);
 let api,plan,approved,report,busy=false,stop=false,isDemo=false,consumed=false;
 const selected=new Set();
@@ -14,7 +14,7 @@ function render(){
   $('stats').replaceChildren(...[
     [rows.filter(r=>r.status==='ready').length,'Redo att koppla'],[rows.filter(r=>r.status==='exists').length,'Redan kopplade'],[rows.filter(r=>r.status==='missing').length,'Dokument saknas'],[rows.filter(r=>['ambiguous','removed','uncertain'].includes(r.status)).length,'Behöver granskas']
   ].map(([n,title])=>{const el=node('div',undefined,'stat');el.append(node('strong',n),node('span',title));return el;}));
-  $('scope').textContent=`${rows.length} unika parametervärden · ${plan.objectCount} objekt i sökresultatet · ${plan.emptyCount} tomma värden. Objekt som saknar parametern ingår inte. Testkörd ${new Date(plan.createdAt).toLocaleString('sv-SE')}.`;
+  $('scope').textContent=`${rows.length} unika parametervärden · ${plan.objectCount} objekt i sökresultatet · ${plan.emptyCount} tomma värden. Sökningen omfattar valt lager i byggnad ${plan.config.buildingId}. Tomma värden omfattar även objekt utan parametern. Testkörd ${new Date(plan.createdAt).toLocaleString('sv-SE')}.`;
   $('rows').replaceChildren(...rows.filter(r=>filter==='all'||r.status===filter).map(row=>{
     const tr=node('tr'),pick=node('td'),checkbox=node('input');checkbox.type='checkbox';checkbox.disabled=busy||consumed||row.status!=='ready';checkbox.checked=selected.has(row.objectId);checkbox.setAttribute('aria-label',`Välj ${row.value}`);
     checkbox.addEventListener('change',()=>{checkbox.checked?selected.add(row.objectId):selected.delete(row.objectId);$('confirm').hidden=true;approved=null;selectionState();});pick.append(checkbox);
