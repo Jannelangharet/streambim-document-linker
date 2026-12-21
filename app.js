@@ -1,5 +1,5 @@
-import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.3';
-import {demoHost} from './demo.js?v=0.1.3';
+import {ProjectApi,scan,approve,applyPlan,labels,csv} from './core.js?v=0.1.4';
+import {demoHost} from './demo.js?v=0.1.4';
 const $=id=>document.getElementById(id);
 let api,plan,approved,report,busy=false,stop=false,isDemo=false,consumed=false;
 const selected=new Set();
@@ -14,7 +14,7 @@ function render(){
   $('stats').replaceChildren(...[
     [rows.filter(r=>r.status==='ready').length,'Redo att koppla'],[rows.filter(r=>r.status==='exists').length,'Redan kopplade'],[rows.filter(r=>r.status==='missing').length,'Dokument saknas'],[rows.filter(r=>['ambiguous','removed','uncertain'].includes(r.status)).length,'Behöver granskas']
   ].map(([n,title])=>{const el=node('div',undefined,'stat');el.append(node('strong',n),node('span',title));return el;}));
-  $('scope').textContent=`${rows.length} unika parametervärden · ${plan.objectCount} objekt i sökresultatet · ${plan.emptyCount} tomma värden. Sökningen omfattar valt lager i byggnad ${plan.config.buildingId}. Tomma värden omfattar även objekt utan parametern. Testkörd ${new Date(plan.createdAt).toLocaleString('sv-SE')}.`;
+  $('scope').textContent=`${rows.length} unika parametervärden · ${plan.matchingObjectCount} objekt med valda värden · ${plan.objectCount} undersökta objekt i lagret. ${plan.config.codeFilter?'Kod att matcha: '+plan.config.codeFilter+'. ':''}PDF-dokument söks i alla mappar. ${plan.emptyCount} objekt saknar värde. Byggnad ${plan.config.buildingId}. Testkörd ${new Date(plan.createdAt).toLocaleString('sv-SE')}.`;
   $('rows').replaceChildren(...rows.filter(r=>filter==='all'||r.status===filter).map(row=>{
     const tr=node('tr'),pick=node('td'),checkbox=node('input');checkbox.type='checkbox';checkbox.disabled=busy||consumed||row.status!=='ready';checkbox.checked=selected.has(row.objectId);checkbox.setAttribute('aria-label',`Välj ${row.value}`);
     checkbox.addEventListener('change',()=>{checkbox.checked?selected.add(row.objectId):selected.delete(row.objectId);$('confirm').hidden=true;approved=null;selectionState();});pick.append(checkbox);
@@ -30,8 +30,8 @@ $('settings').addEventListener('input',()=>{if(!busy)invalidate();});
 $('settings').addEventListener('submit',async e=>{
   e.preventDefault();if(busy)return;invalidate();setBusy(true);stop=false;
   const config=Object.fromEntries(new FormData($('settings'))); // Disabled controls are excluded: read explicit names below.
-  for(const name of ['layer','pset','property','folder'])config[name]=$('settings').elements.namedItem(name).value;
-  try{plan=await scan(api,config,text=>message(text),()=>stop);$('review').hidden=false;$('step2').classList.add('active');render();message('Testkörning klar. Granska träffarna och välj de kopplingar du vill skapa.');}
+  for(const name of ['layer','pset','property','codeFilter'])config[name]=$('settings').elements.namedItem(name).value;
+  try{plan=await scan(api,config,text=>message(text),()=>stop);$('review').hidden=false;$('step2').classList.add('active');render();message(plan.rows.length?'Testkörning klar. Granska träffarna och välj de kopplingar du vill skapa.':plan.config.codeFilter?`Inga parametervärden matchar koden ${plan.config.codeFilter} i valt lager. Kontrollera kod och parameter.`:'Inga ifyllda parametervärden hittades i valt lager. Kontrollera parametergrupp och parameter.');}
   catch(error){message(error.message||'Testkörningen misslyckades.',true);}
   finally{setBusy(false);render();}
 });
