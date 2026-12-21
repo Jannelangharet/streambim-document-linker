@@ -86,10 +86,10 @@ export async function scan(api,rawConfig,progress=()=>{},stopped=()=>false){
   for(const building of buildings){
     if(stopped()) throw Error('Testkörningen avbröts.');
     progress('Läser parameter och lager …');
-    const {searchId}=await api.request('/ifc-searches',{body:{rules:[[{buildingId:String(building.id),psetName:config.pset,propKey:config.property,operator:'startsWith',propValue:''}]]}});
+    const {searchId}=await api.request('/ifc-searches',{body:{rules:[[{buildingId:String(building.id),psetName:config.pset,propKey:config.property,operator:'hasValue',propValue:''}]]}});
     if(!searchId) throw Error('StreamBIM returnerade inget sök-ID.');
     const field=`${config.pset}~${config.property}`;
-    const rows=await api.pages('/ifc-searches/export/json',{searchId,fieldNames:base64(`GUID|Layer|${field}`),fieldUnion:'true',jobFields:'false',fieldLimit:0});
+    const rows=await api.pages('/ifc-searches/export/json',{searchId,fieldNames:base64(`GUID|Layer|${field}`),fieldUnion:'true',jobFields:'false',fieldLimit:0,queue:'searchResultTableView'});
     for(const row of rows){
       if(!Object.hasOwn(row,'Layer')) throw Error('Lagertillhörighet saknas i API-svaret.');
       if(row.Layer!==config.layer) continue;
