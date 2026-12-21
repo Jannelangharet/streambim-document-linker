@@ -6,15 +6,14 @@ export function propertyId(pset,property,value) { return base64(`ifcelement~${ps
 export function validateConfig(c) {
   for (const key of ['layer','pset','property']) if (!c[key]?.trim()) throw Error('Fyll i lager, parametergrupp och parameter.');
   if ([c.pset,c.property].some(s=>/[~|]/.test(s))) throw Error('Parameternamnet får inte innehålla ~ eller |.');
-  return {...c,layer:c.layer.trim(),pset:c.pset.trim(),property:c.property.trim(),folder:(c.folder||'').trim()};
+  return {layer:c.layer.trim(),pset:c.pset.trim(),property:c.property.trim(),codeFilter:(c.codeFilter||'').trim()};
 }
-export function documentIndex(documents, folder='') {
+export function documentIndex(documents) {
   const index = new Map();
   for (const doc of documents) {
     const a=doc.attributes||{}, filename=a.filename;
     if (deleted(doc) || typeof filename!=='string' || !/\.pdf$/i.test(filename)) continue;
     const path=String(a.path||'');
-    if (folder && !(path===folder || path.startsWith(folder.replace(/\/$/,'')+'/'))) continue;
     const key=normalize(filename.slice(0,-4));
     const item={id:String(doc.id),filename,path,revision:a.revision??null};
     if (!index.has(key)) index.set(key,[]);
@@ -99,19 +98,20 @@ export async function scan(api,rawConfig,progress=()=>{},stopped=()=>false){
       const value=row[field]; objectCount++;
       if(value===null||value===undefined||value===''){emptyCount++;continue;}
       if(typeof value!=='string'||!row.GUID) throw Error('Parametern måste innehålla text och objektet måste ha GUID.');
+      if(config.codeFilter && normalize(value)!==normalize(config.codeFilter)) continue;
       if(!groups.has(value)) groups.set(value,{guids:new Set(),buildingIds:new Set()});
       groups.get(value).guids.add(`${building.id}:${row.GUID}`);groups.get(value).buildingIds.add(String(building.id));
     }
   }
   if(!objectCount) throw Error('Inga objekt hittades i exakt det angivna lagret i aktuell byggnad.');
-  progress('Läser PDF-dokument …'); const index=documentIndex(await api.documents(),config.folder),rows=[];
+  progress('Läser PDF-dokument i alla mappar …'); const index=documentIndex(await api.documents()),rows=[];
   for(const [value,g] of [...groups].sort(([a],[b])=>a.localeCompare(b,'sv'))){
     if(stopped()) throw Error('Testkörningen avbröts.');
     const scope={objectId:propertyId(config.pset,config.property,value),buildingIds:[...g.buildingIds].sort()};
     const row={...classify(value,index.get(normalize(value))||[],await api.attachments(scope),config),buildingIds:scope.buildingIds,elementCount:g.guids.size};
     rows.push(row);progress(`Kontrollerar kopplingar: ${rows.length} av ${groups.size}`);
   }
-  return {projectId:api.projectId,config,createdAt:new Date().toISOString(),objectCount,emptyCount,rows};
+  return {projectId:api.projectId,config,createdAt:new Date().toISOString(),objectCount,emptyCount,matchingObjectCount:rows.reduce((n,r)=>n+r.elementCount,0),rows};
 }
 export function approve(plan,selected){
   const ids=new Set(selected),rows=plan.rows.filter(r=>ids.has(r.objectId));
@@ -122,10 +122,11 @@ export async function applyPlan(api,approved,progress=()=>{},stopped=()=>false){
   if(api.projectId!==approved.projectId) throw Error('Godkännandet gäller ett annat projekt.');
   if(String(await api.host.getBuildingId())!==approved.config.buildingId) throw Error('Byggnaden har bytts. Testkör på nytt.');
   await api.assertProject();
-  const index=documentIndex(await api.documents(),approved.config.folder),results=[];
+  const index=documentIndex(await api.documents()),results=[];
   // Validate ALL documents before the first write. New duplicate/revision => re-run review.
   for(const row of approved.rows){
     if(row.status!=='ready'||row.objectId!==propertyId(approved.config.pset,approved.config.property,row.value)) throw Error('Ogiltig granskningsplan.');
+    if(approved.config.codeFilter && normalize(row.value)!==normalize(approved.config.codeFilter)) throw Error('Raden matchar inte den godkända koden. Testkör på nytt.');
     const docs=index.get(normalize(row.value))||[];
     if(docs.length!==1||JSON.stringify(docs[0])!==JSON.stringify(row.document)) throw Error(`Dokumentet för ${row.value} har ändrats. Testkör på nytt.`);
   }
