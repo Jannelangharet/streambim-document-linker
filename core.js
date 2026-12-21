@@ -80,13 +80,16 @@ export class ProjectApi {
   }
 }
 export async function scan(api,rawConfig,progress=()=>{},stopped=()=>false){
-  const config=validateConfig(rawConfig),groups=new Map();let objectCount=0,emptyCount=0;
-  const {data:buildings}=await api.request('/v2/buildings');
-  if(!Array.isArray(buildings)||!buildings.length) throw Error('Inga byggnader kunde läsas i projektet.');
+  const config={...validateConfig(rawConfig),buildingId:String(await api.host.getBuildingId())},groups=new Map();let objectCount=0,emptyCount=0;
+  if(!/^\d+$/.test(config.buildingId)) throw Error('Aktuell byggnad kunde inte verifieras. Öppna widgeten igen.');
+  const {data:allBuildings}=await api.request('/v2/buildings');
+  if(!Array.isArray(allBuildings)) throw Error('Inga byggnader kunde läsas i projektet.');
+  const buildings=allBuildings.filter(b=>String(b.id)===config.buildingId);
+  if(!buildings.length) throw Error('Aktuell byggnad finns inte i projektets byggnadslista.');
   for(const building of buildings){
     if(stopped()) throw Error('Testkörningen avbröts.');
-    progress('Läser parameter och lager …');
-    const {searchId}=await api.request('/ifc-searches',{body:{rules:[[{buildingId:String(building.id),psetName:config.pset,propKey:config.property,operator:'hasValue',propValue:''}]]}});
+    progress('Läser valt lager i aktuell byggnad …');
+    const {searchId}=await api.request('/ifc-searches',{body:{rules:[[{buildingId:String(building.id),propKey:'Layer',operator:'=',propValue:config.layer}]]}});
     if(!searchId) throw Error('StreamBIM returnerade inget sök-ID.');
     const field=`${config.pset}~${config.property}`;
     const rows=await api.pages('/ifc-searches/export/json',{searchId,fieldNames:base64(`GUID|Layer|${field}`),fieldUnion:'true',jobFields:'false',fieldLimit:0,queue:'searchResultTableView'});
@@ -100,7 +103,7 @@ export async function scan(api,rawConfig,progress=()=>{},stopped=()=>false){
       groups.get(value).guids.add(`${building.id}:${row.GUID}`);groups.get(value).buildingIds.add(String(building.id));
     }
   }
-  if(!objectCount) throw Error('Inga objekt med den parametern hittades i exakt det angivna lagret.');
+  if(!objectCount) throw Error('Inga objekt hittades i exakt det angivna lagret i aktuell byggnad.');
   progress('Läser PDF-dokument …'); const index=documentIndex(await api.documents(),config.folder),rows=[];
   for(const [value,g] of [...groups].sort(([a],[b])=>a.localeCompare(b,'sv'))){
     if(stopped()) throw Error('Testkörningen avbröts.');
@@ -117,6 +120,7 @@ export function approve(plan,selected){
 }
 export async function applyPlan(api,approved,progress=()=>{},stopped=()=>false){
   if(api.projectId!==approved.projectId) throw Error('Godkännandet gäller ett annat projekt.');
+  if(String(await api.host.getBuildingId())!==approved.config.buildingId) throw Error('Byggnaden har bytts. Testkör på nytt.');
   await api.assertProject();
   const index=documentIndex(await api.documents(),approved.config.folder),results=[];
   // Validate ALL documents before the first write. New duplicate/revision => re-run review.
