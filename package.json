@@ -1,1 +1,1 @@
-{"name":"streambim-document-linker","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test","start":"node server.mjs"}}
+{"name":"streambim-document-linker","version":"0.1.4","private":true,"type":"module","scripts":{"test":"node --test","start":"node server.mjs"}}
