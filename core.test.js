@@ -19,9 +19,15 @@ test('scan is read-only except ephemeral search and classifies all review states
   assert.deepEqual(plan.rows.map(r=>r.status),['ready','exists','ready','ambiguous','removed','missing']);
   assert.equal(plan.rows.length,6);
   assert.ok(calls.filter(c=>c.method==='POST').every(c=>c.url.endsWith('/ifc-searches')));
-  assert.equal(calls.find(c=>c.method==='POST').body.rules[0][0].operator,'hasValue');
+  assert.deepEqual(calls.find(c=>c.method==='POST').body.rules[0][0],{buildingId:'100',propKey:'Layer',operator:'=',propValue:config.layer});
   assert.ok(calls.filter(c=>c.url.includes('/export/json')).every(c=>new URL(c.url,'https://test.invalid').searchParams.get('queue')==='searchResultTableView'));
   assert.equal(calls.filter(c=>c.url.includes('/v2/attachments')).length,6);
+});
+test('scan ignores other buildings and apply refuses a changed building',async()=>{
+  const {api,host,plan,calls}=await fixture(),orig=host.makeApiRequest;
+  host.makeApiRequest=async o=>o.url.endsWith('/v2/buildings')?{data:[{id:'100'},{id:'200'}]}:orig(o);
+  calls.length=0;await scan(api,config);assert.equal(calls.filter(c=>c.method==='POST').length,1);
+  host.getBuildingId=async()=> '200';await assert.rejects(applyPlan(api,approve(plan,[plan.rows[0].objectId])),/Byggnaden har bytts/);
 });
 test('approval cannot include existing or unknown rows and is independent of later UI mutations',async()=>{
   const {plan}=await fixture();
