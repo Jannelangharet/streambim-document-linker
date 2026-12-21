@@ -2,17 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {propertyId,documentIndex,classify,ProjectApi,scan,approve,applyPlan,linkBody,csv} from './core.js';
 import {demoHost} from './demo.js';
-const config={layer:'EXEMPEL_VÄGG',pset:'BIP',property:'Element_mark',folder:''};
+const config={layer:'EXEMPEL_VÄGG',pset:'BIP',property:'Element_mark',codeFilter:''};
 async function fixture(){const host=demoHost(),calls=[],original=host.makeApiRequest;host.makeApiRequest=async options=>{calls.push(options);return original(options);};const api=new ProjectApi(host,'1');const plan=await scan(api,config);return {host,calls,api,plan};}
 test('virtual target preserves original UTF-8 property value, including zeros and spaces',()=>{
   const id=propertyId('BIP','Element_mark',' VV001 Å ');
   assert.equal(Buffer.from(id,'base64url').toString('utf8'),'ifcelement~BIP~Element_mark~str~ VV001 Å ');
   assert.ok(!/[+/=]/.test(id));
 });
-test('PDF matching preserves leading zeros; collisions are ambiguous and folder scope is exact',()=>{
+test('PDF matching preserves leading zeros and detects collisions across all folders',()=>{
   const docs=[['1',' VV001.PDF','A'],['2','vv001.pdf','A/Sub'],['3','VV1.pdf','AB'],['4','VV001.dwg','A']].map(([id,filename,path])=>({id,attributes:{filename,path}}));
-  const index=documentIndex(docs,'A');assert.equal(index.get('vv001').length,2);assert.equal(index.has('vv1'),false);
+  const index=documentIndex(docs);assert.equal(index.get('vv001').length,2);assert.equal(index.get('vv1').length,1);
   assert.equal(classify('VV001',index.get('vv001'),[],config).status,'ambiguous');
+});
+test('a code filters exact property values, searches all folders and creates one shared property attachment',async()=>{
+  const host=demoHost(),calls=[],original=host.makeApiRequest;
+  host.makeApiRequest=async options=>{
+    calls.push(options);const result=await original(options);
+    if(options.url.includes('/export/json')&&!new URL(options.url,'https://test.invalid').searchParams.get('page[skip]').match(/^[1-9]/)){
+      const first=result.data[0];result.data.push({...first,GUID:'ANOTHER-GUID'});
+    }
+    if(options.url.includes('/v2/documents')&&result.data.length)result.data[0].attributes.path='Annan/mapp';
+    return result;
+  };
+  const api=new ProjectApi(host,'1'),plan=await scan(api,{...config,codeFilter:' vägg-101 '});
+  assert.equal(plan.rows.length,1);assert.equal(plan.rows[0].value,'VÄGG-101');assert.equal(plan.rows[0].elementCount,2);
+  assert.equal(plan.matchingObjectCount,2);assert.equal(plan.rows[0].document.path,'Annan/mapp');
+  const result=await applyPlan(api,approve(plan,[plan.rows[0].objectId]));assert.equal(result.results[0].status,'created');
+  const writes=calls.filter(c=>c.method==='POST'&&c.url.endsWith('/v2/attachments'));assert.equal(writes.length,1);
+  assert.equal(Buffer.from(writes[0].body.data.relationships['parent-ifc-object'].data.id,'base64url').toString('utf8'),'ifcelement~BIP~Element_mark~str~VÄGG-101');
+  const exact=await scan(api,{...config,codeFilter:'VÄGG-10'});assert.equal(exact.rows.length,0);
 });
 test('scan is read-only except ephemeral search and classifies all review states',async()=>{
   const {plan,calls}=await fixture();
