@@ -48,7 +48,14 @@ export class ProjectApi {
     const search=path==='/ifc-searches';
     if (body && !search && !(write&&path==='/v2/attachments')) throw Error('Otillåten skrivoperation.');
     const plain=path.startsWith('/ifc-searches');
-    const raw=await this.host.makeApiRequest({url:this.base+path+(query?'?'+new URLSearchParams(query):''),method:body?'POST':'GET',...(body?{body}:{}),accept:plain?'application/json':'application/vnd.api+json',contentType:plain?'application/json':'application/vnd.api+json'});
+    const method=body?'POST':'GET';
+    let raw;
+    try {
+      raw=await this.host.makeApiRequest({url:this.base+path+(query?'?'+new URLSearchParams(query):''),method,...(body?{body}:{}),accept:plain?'application/json':'application/vnd.api+json',contentType:plain?'application/json':'application/vnd.api+json'});
+    } catch (error) {
+      const cloneFailure=/could not be cloned|DataCloneError|postMessage/i.test(error?.message||'');
+      throw new Error(`API-anrop misslyckades: ${method} ${path}. ${cloneFailure?'StreamBIM kunde inte överföra API-felet till widgeten. HTTP-status saknas; adress, behörighet eller anropsformat behöver kontrolleras.':'StreamBIM svarade med ett fel. Kontrollera anslutning och behörighet.'}`,{cause:error});
+    }
     const result=typeof raw==='string'?JSON.parse(raw):raw;
     if(!result || result.errors) throw Error('StreamBIM kunde inte slutföra API-anropet. Kontrollera din behörighet.');
     return result;
