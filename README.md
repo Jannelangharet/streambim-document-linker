@@ -11,10 +11,16 @@ Lägg till widgetadressen som en projektwidget enligt er StreamBIM-konfiguration
 Widgeten använder officiella [StreamBIM Widget API](https://github.com/streambim/streambim-widget-api) 3.0.0, `connectToParent(window.parent)` och `API.makeApiRequest`. Den använder den inloggade användarens behörigheter utan egna lösenord, API-nycklar eller kopierade token. Om anslutningen inte fungerar visas ett anslutningsfel. Exempeldata startas endast uttryckligen via demoknappen.
 
 1. Öppna rätt projekt och byggnad i StreamBIM och öppna widgeten.
-2. Välj exakt lager, parametergrupp och parameter. Fältet **Kod att matcha** avgränsar till ett exakt parametervärde, exempelvis `TD201`, som matchas mot `TD201.pdf` i alla dokumentmappar. Lämna tomt för alla värden i valt lager.
+2. Välj lager, property set och parameter i ordning. Listorna läses från valt lager i aktuell byggnad. Kodfältet föreslår värden som finns på den valda parametern. Fältet **Kod att matcha** avgränsar till ett exakt parametervärde, exempelvis `TD201`, som matchas mot `TD201.pdf` i alla dokumentmappar. Lämna tomt för alla värden i valt lager.
 3. Testkör. Ett exakt PDF-filnamn utan filändelse matchas mot parametervärdet; skiftläge och yttre blanksteg ignoreras. Inre blanksteg och inledande nollor behålls. Stödet för skiftläge använder JavaScripts svenska gemenkonvertering, inte full Unicode casefold.
 4. Granska och välj rader. Bara entydiga, ännu inte kopplade PDF:er kan väljas. Borttagna kopplingar återskapas inte automatiskt.
 5. Godkänn, skapa och hämta verifieringsrapporten. Kör testkörningen igen för nya dokument.
+
+## Modellval
+
+Gränssnittet har mörkt tema och beroende val: lager → property set → parameter → kod. Ändras ett val nollställs valen efter det samt tidigare granskningsplan. Knappen Uppdatera läser om modellvalen. Ett tomt kodfält omfattar alla värden.
+
+Property set och parametrar hämtas från exportens fullständiga fältunion för lagrets sökresultat, inte bara från ett exempelobjekt. En export med en rad läser fältlistan; kodlistan läser därefter endast GUID, lager och den valda parametern. Modellvalen ändrar inga bilagor.
 
 ## Säkerhet och avgränsning
 
