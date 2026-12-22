@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {propertyId,documentIndex,classify,ProjectApi,scan,approve,applyPlan,linkBody,csv} from './core.js';
+import {propertyId,documentIndex,classify,ProjectApi,scan,approve,applyPlan,linkBody,csv,propertySetsFromHeader,loadLayerCatalog,loadPropertyCodes,assertCatalogContext} from './core.js';
 import {demoHost} from './demo.js';
 const config={layer:'EXEMPEL_VÄGG',pset:'BIP',property:'Element_mark',codeFilter:''};
 async function fixture(){const host=demoHost(),calls=[],original=host.makeApiRequest;host.makeApiRequest=async options=>{calls.push(options);return original(options);};const api=new ProjectApi(host,'1');const plan=await scan(api,config);return {host,calls,api,plan};}
@@ -95,4 +95,27 @@ test('pagination repetition is detected and CSV escapes spreadsheet formulas',as
 test('host clone failures identify the failed operation without leaking response data',async()=>{
   const api=new ProjectApi({getProjectId:async()=> '1',makeApiRequest:async()=>{throw Error("Failed to execute 'postMessage' on 'MessagePort': XMLHttpRequest object could not be cloned.");}},'1');
   await assert.rejects(api.request('/v2/buildings'),error=>error.message.includes('GET /v2/buildings')&&error.message.includes('HTTP-status saknas'));
+});
+test('property lists use the complete union header, deduplicate fields and skip built-in fields',()=>{
+  const sets=propertySetsFromHeader([{id:'GUID'},{id:'Layer'},{id:'BIP~Element_mark',datatype:'str',pset:true},{id:'BIP~Element_mark'}, {id:'BIP~OnlyOnAnotherObject'},{id:'Skanska~TypeID'}, {id:'bad~key~str'},null]);
+  assert.deepEqual(sets,[{name:'BIP',properties:['Element_mark','OnlyOnAnotherObject']},{name:'Skanska',properties:['TypeID']}]);
+  assert.throws(()=>propertySetsFromHeader(null),/Parameterlistan saknas/);
+});
+test('catalog and codes are scoped to the chosen layer and do not create attachments',async()=>{
+  const host=demoHost(),calls=[],orig=host.makeApiRequest;
+  host.makeApiRequest=async o=>{calls.push(o);return orig(o);};const api=new ProjectApi(host,'1');
+  const walls=await loadLayerCatalog(api,'EXEMPEL_VÄGG');assert.deepEqual(walls.sets.map(s=>s.name),['BIP','Pset_WallCommon']);
+  assert.deepEqual(await loadPropertyCodes(api,walls,'BIP','Element_mark'),['VÄGG-101','VÄGG-102','VÄGG-103','VÄGG-104','VÄGG-105','VÄGG-106']);
+  const vent=await loadLayerCatalog(api,'EXEMPEL_VENT');assert.deepEqual(vent.sets,[{name:'Skanska',properties:['ProductCode','TypeID']}]);
+  assert.deepEqual(await loadPropertyCodes(api,vent,'Skanska','TypeID'),['TD201','TD202']);
+  await assert.rejects(loadPropertyCodes(api,vent,'BIP','Element_mark'),/Välj en parameter/);
+  assert.ok(calls.filter(c=>c.method==='POST').every(c=>c.url.endsWith('/ifc-searches')));
+  assert.equal(calls.filter(c=>c.url.includes('/v2/attachments')).length,0);
+});
+test('stale building context and incomplete catalog responses fail closed',async()=>{
+  const host=demoHost(),api=new ProjectApi(host,'1'),catalog=await loadLayerCatalog(api,'EXEMPEL_VÄGG');
+  host.getBuildingId=async()=> '200';await assert.rejects(assertCatalogContext(api,catalog),/Projekt eller byggnad har bytts/);
+  host.getBuildingId=async()=> '100';const orig=host.makeApiRequest;
+  host.makeApiRequest=async o=>{const r=await orig(o);if(o.url.includes('/export/json'))delete r.header;return r;};
+  await assert.rejects(loadLayerCatalog(api,'EXEMPEL_VÄGG'),/Parameterlistan saknas/);
 });
