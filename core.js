@@ -78,6 +78,57 @@ export class ProjectApi {
     return data;
   }
 }
+export async function layerSearch(api,layer){
+  if(typeof layer!=='string'||!layer.trim()) throw Error('Välj ett lager.');
+  const buildingId=String(await api.host.getBuildingId());
+  if(!/^\d+$/.test(buildingId)) throw Error('Aktuell byggnad kunde inte verifieras.');
+  const {data}=await api.request('/v2/buildings');
+  if(!Array.isArray(data)||!data.some(b=>String(b.id)===buildingId)) throw Error('Aktuell byggnad finns inte i projektet.');
+  const {searchId}=await api.request('/ifc-searches',{body:{rules:[[{buildingId,propKey:'Layer',operator:'=',propValue:layer}]]}});
+  if(!searchId) throw Error('StreamBIM returnerade inget sök-ID.');
+  return {projectId:api.projectId,buildingId,layer,searchId};
+}
+export function propertySetsFromHeader(header){
+  if(!Array.isArray(header)) throw Error('Parameterlistan saknas i svaret från StreamBIM.');
+  const sets=new Map();
+  for(const field of header){
+    const id=typeof field==='string'?field:field?.id;
+    if(typeof id!=='string') continue;
+    const parts=id.split('~');
+    if(parts.length!==2||!parts[0]||!parts[1]||parts.some(p=>p.includes('|'))) continue;
+    const [pset,property]=parts;
+    if(!sets.has(pset)) sets.set(pset,new Set());sets.get(pset).add(property);
+  }
+  return [...sets].sort(([a],[b])=>a.localeCompare(b,'sv')).map(([name,properties])=>({name,properties:[...properties].sort((a,b)=>a.localeCompare(b,'sv'))}));
+}
+export async function assertCatalogContext(api,catalog){
+  await api.assertProject();
+  if(api.projectId!==catalog.projectId||String(await api.host.getBuildingId())!==catalog.buildingId) throw Error('Projekt eller byggnad har bytts. Uppdatera valen.');
+}
+export async function loadLayerCatalog(api,layer){
+  const scope=await layerSearch(api,layer);
+  const result=await api.request('/ifc-searches/export/json',{query:{searchId:scope.searchId,fieldUnion:'true',jobFields:'false',fieldLimit:0,'page[limit]':1,'page[skip]':0,queue:'searchResultTableView'}});
+  await assertCatalogContext(api,scope);
+  if(!Array.isArray(result.data)) throw Error('Kunde inte läsa lagrets parametrar.');
+  if(result.data.some(row=>row.Layer!==layer)) throw Error('Parameterlistans lager kunde inte verifieras.');
+  return {...scope,sets:result.data.length?propertySetsFromHeader(result.header):[]};
+}
+export async function loadPropertyCodes(api,catalog,pset,property){
+  await assertCatalogContext(api,catalog);
+  if(!catalog.sets.some(s=>s.name===pset&&s.properties.includes(property))) throw Error('Välj en parameter från listan.');
+  const field=`${pset}~${property}`;
+  const rows=await api.pages('/ifc-searches/export/json',{searchId:catalog.searchId,fieldNames:base64(`GUID|Layer|${field}`),fieldUnion:'true',jobFields:'false',fieldLimit:0,queue:'searchResultTableView'});
+  const values=new Set();let nonTextCount=0;
+  for(const row of rows){
+    if(row.Layer!==catalog.layer) throw Error('Kodlistans lager kunde inte verifieras.');
+    const value=row[field];
+    if(value===null||value===undefined||value==='') continue;
+    if(typeof value==='string') values.add(value);else nonTextCount++;
+  }
+  await assertCatalogContext(api,catalog);
+  if(nonTextCount) throw Error('Välj en textparameter för att matcha PDF-namn.');
+  return [...values].sort((a,b)=>a.localeCompare(b,'sv',{numeric:true}));
+}
 export async function scan(api,rawConfig,progress=()=>{},stopped=()=>false){
   const config={...validateConfig(rawConfig),buildingId:String(await api.host.getBuildingId())},groups=new Map();let objectCount=0,emptyCount=0;
   if(!/^\d+$/.test(config.buildingId)) throw Error('Aktuell byggnad kunde inte verifieras. Öppna widgeten igen.');
